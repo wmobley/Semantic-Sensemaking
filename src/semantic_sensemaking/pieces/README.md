@@ -14,6 +14,7 @@ a piece is a function that takes a dict and returns a dict.
 | `discover_frames` | corpus | `frames.csv`, `passage_frames.csv`, `frames_lexicon.json`, `term_counts.csv` |
 | `draft_lexicon` | corpus, backbone, a problem statement | `lexicon_draft.json`, `taxonomy_draft.json`, coverage tables |
 | `render_report` | domain weights, assignment, term counts, frames | `summary.md` |
+| `compare_frames` | a lexicon and its term counts, frames and passages per frame | `concept_frame_match.csv`, `frames_comparison.md` |
 
 Every piece also writes `settings_<piece>.json`: the library version and the inputs it
 was given, without credentials. The pieces write data only. Figures are drawn elsewhere,
@@ -112,6 +113,9 @@ as a graph instead of a chain:
   fixed to `embedding`; it takes `embedding_kind` and `embedding_model` and declares the
   `model_server` credential. They are separate pieces because a declared credential is required
   for every run of the piece that declares it;
+- `compare_frames` exists only as a flow piece (`compare-frames`): it takes four inputs from
+  two different branches of a flow (a drafted lexicon and its term counts, and the frames and
+  passages per frame from `discover_frames`), which a chain cannot hand it. It calls no model;
 - the stored source installs the dependencies in `flow_lock.txt` at exact
   versions with `--require-hashes`, and loads the library from the commit's
   GitHub archive after checking its SHA-256. Nothing is built or resolved at run
@@ -157,6 +161,13 @@ outputs, its settings, any credential it needs, and the source DYNAMO stores and
 That source is a small wrapper with one function, `transform(inputs)`. It installs exact,
 hash-checked dependencies (`flow_lock.txt`) and loads this library from the GitHub archive
 of one pinned commit (`REF`), checked against its SHA-256.
+
+A piece added after `REF` is pinned on its own in `PINS`, so adding it changes no registered
+piece's source or id. While its code is in no merged commit its pin is `None`: it has no
+committed source, and `source()` and `registration()` refuse it. After the commit that adds it
+is merged, set its pin to that commit and the SHA-256 of
+`https://github.com/helpfultangent/Semantic-Sensemaking/archive/<commit>.tar.gz`, then write
+the sources.
 
 The wrappers are committed in `flow_sources/`, one file per piece, so a piece can be
 registered from GitHub. On DYNAMO's **Register a piece from GitHub** page, give:

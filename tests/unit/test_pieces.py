@@ -299,7 +299,8 @@ def test_a_piece_runs_against_tapis_locations(tmp_path):
 
 
 def test_every_piece_has_a_contract_and_an_entry_function():
-    assert set(SPECS) == set(PIECES) == {
+    # compare_frames takes four inputs, so it is a flow piece only (flow_catalog), not a chained one.
+    assert set(SPECS) == set(PIECES) - {"compare_frames"} == {
         "ingest_corpus", "score_lexicon", "map_and_project", "discover_frames", "draft_lexicon", "render_report"}
     for spec in SPECS.values():
         assert spec.inputs and spec.outputs and "output_uri" in spec.arguments

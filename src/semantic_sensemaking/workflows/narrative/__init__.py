@@ -8,6 +8,11 @@ results share one reference frame. See ``README.md`` in this package.
 """
 
 from semantic_sensemaking.workflows.narrative.cluster import Clustering, cluster_passages
+from semantic_sensemaking.workflows.narrative.compare import (
+    FrameComparison,
+    compare_lexicon_with_frames,
+    render_comparison,
+)
 from semantic_sensemaking.workflows.narrative.labeling import Frame, frames_to_lexicon
 from semantic_sensemaking.workflows.narrative.pipeline import (
     NarrativeRun,
@@ -25,12 +30,15 @@ __all__ = [
     "IMPLEMENTED",
     "Clustering",
     "Frame",
+    "FrameComparison",
     "NarrativeResult",
     "NarrativeRun",
     "Passage",
     "analyze",
     "cluster_passages",
+    "compare_lexicon_with_frames",
     "frames_to_lexicon",
+    "render_comparison",
     "run",
     "segment_corpus",
 ]

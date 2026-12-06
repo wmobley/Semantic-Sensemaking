@@ -1,6 +1,7 @@
 """The pieces as registered for DYNAMO flows."""
 
 import json
+import os
 from typing import get_args
 
 import pytest
@@ -16,8 +17,11 @@ from semantic_sensemaking.core.config import (
 from semantic_sensemaking.pieces import flow_catalog
 from semantic_sensemaking.pieces.entrypoints import PIECES
 
+# Pieces whose code is in a commit they can be pinned to; only these have a source.
+RELEASED = sorted(filter(flow_catalog.released, flow_catalog.PIECES))
 
-@pytest.mark.parametrize("slug", sorted(flow_catalog.PIECES))
+
+@pytest.mark.parametrize("slug", RELEASED)
 def test_each_piece_has_a_source_that_compiles_and_names_a_library_piece(slug):
     piece = flow_catalog.PIECES[slug][0]
     assert piece in PIECES
@@ -28,7 +32,7 @@ def test_each_piece_has_a_source_that_compiles_and_names_a_library_piece(slug):
     assert len(source.encode()) < 64_000
 
 
-@pytest.mark.parametrize("slug", sorted(flow_catalog.PIECES))
+@pytest.mark.parametrize("slug", RELEASED)
 def test_each_registration_numbers_its_inputs_and_outputs_from_zero(slug):
     row = flow_catalog.registration(slug)
     for role in ("input", "output"):
@@ -70,7 +74,7 @@ def test_a_piece_that_calls_no_model_server_declares_no_credential():
     assert flow_catalog.registration("score-lexicon")["id"].endswith("-r2")
 
 
-@pytest.mark.parametrize("slug", sorted(flow_catalog.PIECES))
+@pytest.mark.parametrize("slug", RELEASED)
 def test_each_committed_source_file_matches_the_template(slug):
     """DYNAMO registers a piece from its committed file on GitHub, so the file must be
     exactly what source(slug) produces. If this fails, run
@@ -84,7 +88,7 @@ def test_each_committed_source_file_matches_the_template(slug):
 
 # ── settings: titles, types, choices, defaults and bounds ───────────────────
 
-SLUGS = sorted(flow_catalog.PIECES)
+SLUGS = RELEASED
 
 
 def _properties(slug):
@@ -205,7 +209,7 @@ def test_each_piece_takes_only_settings_that_are_defined(slug):
 
 def test_every_piece_has_a_revision_and_only_the_new_piece_is_on_its_first():
     assert set(flow_catalog.REVISION) == set(flow_catalog.PIECES)
-    assert [s for s, r in flow_catalog.REVISION.items() if r == 1] == ["map-and-project-embedding"]
+    assert [s for s, r in flow_catalog.REVISION.items() if r == 1] == ["map-and-project-embedding", "compare-frames"]
 
 
 @pytest.mark.parametrize("name", ["embedding_kind", "chat_kind"])
@@ -297,7 +301,7 @@ def test_draft_lexicon_requires_its_question_and_a_chat_model():
     schema = flow_catalog.registration("draft-lexicon")["runtime_json"]["parameters_schema_json"]
     assert schema["required"] == ["output_uri", "problem_statement", "chat_kind"]
     assert set(schema["required"]) <= set(schema["properties"])
-    for slug in flow_catalog.PIECES:
+    for slug in RELEASED:
         if slug != "draft-lexicon":
             required = flow_catalog.registration(slug)["runtime_json"]["parameters_schema_json"]["required"]
             assert required == ["output_uri"], slug
@@ -329,6 +333,78 @@ def test_ingest_passes_when_it_keeps_documents(monkeypatch):
 
 
 def test_only_ingest_carries_the_found_nothing_check():
-    for slug in flow_catalog.PIECES:
+    for slug in RELEASED:
         has = "no documents were kept" in flow_catalog.source(slug)
         assert has == (slug in flow_catalog.MUST_FIND), slug
+
+
+# ── compare lexicon with frames ─────────────────────────────────────────────
+
+
+def test_an_unreleased_piece_has_no_source_and_cannot_be_registered():
+    assert flow_catalog.PINS["compare-frames"] is None and not flow_catalog.released("compare-frames")
+    for build in (flow_catalog.source, flow_catalog.registration, flow_catalog.piece_id):
+        with pytest.raises(LookupError, match="no released commit"):
+            build("compare-frames")
+    assert not os.path.exists(flow_catalog.source_path("compare-frames"))
+
+
+def test_a_pinned_piece_runs_its_own_commit_and_leaves_the_others_alone(monkeypatch):
+    ref, digest = "a" * 40, "b" * 64
+    monkeypatch.setitem(flow_catalog.PINS, "compare-frames", (ref, digest))
+    source = flow_catalog.source("compare-frames")
+    assert ref in source and digest in source and flow_catalog.REF not in source
+    row = flow_catalog.registration("compare-frames")
+    assert row["id"].endswith("sensemaking-compare-frames-aaaaaaa-r1") and row["version"] == "aaaaaaa"
+    assert flow_catalog.REF in flow_catalog.source("score-lexicon")
+    assert flow_catalog.piece_id("score-lexicon").endswith(f"-{flow_catalog.SHORT}-r2")
+
+
+def test_compare_frames_declares_its_inputs_outputs_and_calls_no_model(monkeypatch):
+    monkeypatch.setitem(flow_catalog.PINS, "compare-frames", ("a" * 40, "b" * 64))
+    row = flow_catalog.registration("compare-frames")
+    data = row["contracts"]["data"]
+    short = [(c["role"], c["position"], c["standard_variable_uri"].rsplit("/", 1)[-1], c["format"]) for c in data]
+    assert short == [
+        ("input", 0, "lexicon__term_set", "json"),
+        ("input", 1, "document_lexicon_group__term_count", "csv"),
+        ("input", 2, "document_collection_narrative_frame__description", "csv"),
+        ("input", 3, "document_lexicon_group__term_count", "csv"),
+        ("output", 0, "lexicon_group_narrative_frame__association", "csv"),
+        ("output", 1, "document_collection__sensemaking_report", "md"),
+    ]
+    runtime = row["runtime_json"]
+    assert "secrets" not in runtime and "sends_data_to" not in runtime
+    props = runtime["parameters_schema_json"]["properties"]
+    assert set(props) == {"output_uri", "min_association"}
+    assert runtime["parameters_schema_json"]["required"] == ["output_uri"]
+
+
+def test_min_association_is_the_librarys_default_and_bounds():
+    from semantic_sensemaking.workflows.narrative.compare import DEFAULT_MIN_ASSOCIATION
+
+    spec = flow_catalog.SETTINGS["min_association"]
+    assert spec["type"] == "number" and spec["default"] == DEFAULT_MIN_ASSOCIATION
+    assert (spec["minimum"], spec["maximum"]) == (0, 1)
+    assert spec["title"][0].isupper() and spec["description"].strip()
+
+
+def test_compare_frames_maps_each_linked_input_to_the_librarys_name(monkeypatch):
+    monkeypatch.setitem(flow_catalog.PINS, "compare-frames", ("a" * 40, "b" * 64))
+    seen = {}
+    scope: dict = {}
+    exec(compile(flow_catalog.source("compare-frames"), "piece", "exec"), scope)
+    scope["_load_library"] = lambda: None
+
+    def fake(piece, given):
+        seen.update(piece=piece, given=given)
+        return json.dumps({"concept_frame_match_uri": "m.csv", "comparison_report_uri": "r.md"})
+
+    import semantic_sensemaking.pieces as pieces
+    monkeypatch.setattr(pieces, "run_piece", fake)
+    result = scope["transform"]({"SOURCE_0": "l.json", "SOURCE_1": "t.csv", "SOURCE_2": "f.csv",
+                                 "SOURCE_3": "fc.csv", "OUTPUT_URI": "out"})
+    assert seen["piece"] == "compare_frames"
+    assert {k: seen["given"][k] for k in ("LEXICON_URI", "TERM_COUNTS_URI", "FRAMES_URI", "FRAME_COUNTS_URI")} == {
+        "LEXICON_URI": "l.json", "TERM_COUNTS_URI": "t.csv", "FRAMES_URI": "f.csv", "FRAME_COUNTS_URI": "fc.csv"}
+    assert result == {"svo_flow": {"outputs": {"0": "m.csv", "1": "r.md"}}}

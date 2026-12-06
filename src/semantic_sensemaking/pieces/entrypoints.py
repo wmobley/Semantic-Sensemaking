@@ -1,4 +1,4 @@
-"""The six pieces: each reads its inputs by location, calls the library, and
+"""The pieces: each reads its inputs by location, calls the library, and
 writes its outputs back.
 
 A piece is called with one dict of string inputs and returns a dict. Input
@@ -395,6 +395,49 @@ def render_report(inputs: Mapping[str, Any], *, storage: Storage | None = None) 
     return run.result()
 
 
+def compare_frames(inputs: Mapping[str, Any], *, storage: Storage | None = None) -> dict[str, Any]:
+    """Match a drafted lexicon with the frames found in the same corpus and report the gaps.
+
+    Reads the lexicon (``LEXICON_URI``) and its term counts (``TERM_COUNTS_URI``),
+    and the frames (``FRAMES_URI``) and passages per frame (``FRAME_COUNTS_URI``).
+    No model is called.
+    """
+    from semantic_sensemaking.workflows.narrative.compare import (
+        DEFAULT_MIN_ASSOCIATION,
+        compare_lexicon_with_frames,
+        render_comparison,
+    )
+
+    run = _Run("compare_frames", inputs, storage)
+    # Named before anything is downloaded, so a misconfigured run fails at once.
+    missing = [f"{n.upper()}_URI" for n in ("lexicon", "term_counts", "frames", "frame_counts") if not run.locate(n)]
+    if missing:
+        raise ConfigError(f"compare_frames: {', '.join(missing)} required")
+    raw = run.setting("MIN_ASSOCIATION")
+    try:
+        threshold = float(raw) if raw else DEFAULT_MIN_ASSOCIATION
+    except ValueError:
+        raise ConfigError(f"compare_frames: MIN_ASSOCIATION must be a number, not {raw!r}") from None
+
+    def table(name: str) -> pd.DataFrame:
+        return pd.read_csv(run.fetch(name, required=True), encoding="utf-8-sig")
+
+    lexicon = load_lexicon(run.fetch("lexicon", required=True))
+    comparison = compare_lexicon_with_frames(
+        lexicon, table("term_counts"), table("frames"), table("frame_counts"), min_association=threshold,
+    )
+    run.publish("concept_frame_match", write_csv(comparison.matches, run.local("concept_frame_match.csv")))
+    path = run.local("frames_comparison.md")
+    path.write_text(render_comparison(comparison), encoding="utf-8")
+    run.publish("comparison_report", path)
+    return run.result(
+        linked_pairs=int(comparison.matches["linked"].sum()),
+        concepts_without_frame=len(comparison.group_gaps()),
+        frames_without_concept=len(comparison.frame_gaps()),
+        concepts_not_found=len(comparison.unfound_groups()),
+    )
+
+
 PIECES: dict[str, Callable[..., dict[str, Any]]] = {
     "ingest_corpus": ingest_corpus,
     "score_lexicon": score_lexicon,
@@ -402,6 +445,7 @@ PIECES: dict[str, Callable[..., dict[str, Any]]] = {
     "discover_frames": discover_frames,
     "draft_lexicon": draft_lexicon,
     "render_report": render_report,
+    "compare_frames": compare_frames,
 }
 
 

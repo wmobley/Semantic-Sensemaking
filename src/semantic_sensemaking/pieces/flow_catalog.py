@@ -8,7 +8,8 @@ the same ones.
 The stored source installs exact, hash-checked dependencies (``flow_lock.txt``)
 and loads this library from the GitHub archive of one commit, checked against a
 recorded SHA-256. ``REF`` is the commit whose code runs; it need not be the
-commit this file is in.
+commit this file is in. A piece newer than ``REF`` is pinned on its own in
+``PINS``, so adding it leaves the registered pieces' sources and ids unchanged.
 
 Refresh the lock for Python 3.11 on Linux x86_64 with::
 
@@ -28,7 +29,6 @@ SHORT = REF[:7]
 ARCHIVE_SHA256 = "1dcea12d281310e9cd03f1c397fa593a5a0c272796803f341c1b4511fda7777b"
 LOCK = open(os.path.join(HERE, "flow_lock.txt"), encoding="utf-8").read()
 V = "https://w3id.org/okn/i/mint/"
-ID = V + "etl/sensemaking-%s-" + SHORT
 
 CORPUS, LEXICON, BACKBONE = "document_collection__text", "lexicon__term_set", "science_backbone__domain_set"
 TERM_COUNTS = "document_lexicon_group__term_count"
@@ -36,6 +36,7 @@ ASSIGNMENT = "lexicon_group_science_domain__assignment"
 WEIGHTS = "document_collection_science_domain__weight"
 FRAMES = "document_collection_narrative_frame__description"
 REPORT = "document_collection__sensemaking_report"
+CONCEPT_FRAME_MATCH = "lexicon_group_narrative_frame__association"
 
 
 def _setting(title, description, type="string", *, default=None, choices=(), minimum=None, maximum=None,
@@ -153,6 +154,11 @@ SETTINGS = {
     "segment_words": _setting(
         "Words per passage", "Documents are cut into passages of about this many words, and the "
         "passages are grouped into frames.", "integer", default=200, minimum=10, advanced=True),
+    "min_association": _setting(
+        "Smallest association", "How closely a drafted concept and a frame must rise and fall "
+        "together across documents to count as linked, from 0 to 1: the correlation of their shares "
+        "of each document. Shared terms are reported but do not link a pair on their own.",
+        "number", default=0.3, minimum=0, maximum=1),
     "problem_statement": _setting(
         "Problem statement", "The problem the lexicon should cover. Required."),
     "grounding": _setting(
@@ -217,8 +223,12 @@ REQUIRED = {"draft-lexicon": ("problem_statement", "chat_kind")}
 REVISION = {
     "ingest-corpus": 3, "score-lexicon": 2, "discover-frames": 3, "map-and-project": 2,
     "draft-lexicon": 4, "render-report": 2, "render-frames-report": 2,
-    "map-and-project-embedding": 1,
+    "map-and-project-embedding": 1, "compare-frames": 1,
 }
+# A piece whose code is newer than REF: slug -> (commit, SHA-256 of its archive), or None
+# while that code is in no released commit. An unreleased piece has no source and cannot
+# be registered, so it is never registered against a commit that lacks it.
+PINS: dict[str, tuple[str, str] | None] = {"compare-frames": None}
 
 # slug: (library piece, label, description,
 #        inputs  [(standard variable, format, the library's input name)],
@@ -274,6 +284,14 @@ PIECES = {
          (TERM_COUNTS, "csv", "TERM_COUNTS_URI"), (FRAMES, "csv", "FRAMES_URI")],
         [(REPORT, "md", "report_uri")],
         ("output_uri",)),
+    "compare-frames": ("compare_frames", "Sensemaking: compare lexicon with frames",
+        "Match a drafted lexicon with the narrative frames found in the same corpus, by how they "
+        "rise and fall together across documents, with their shared terms, and report the gaps: concepts no frame carries "
+        "and frames no concept covers. No model is called.",
+        [(LEXICON, "json", "LEXICON_URI"), (TERM_COUNTS, "csv", "TERM_COUNTS_URI"),
+         (FRAMES, "csv", "FRAMES_URI"), (TERM_COUNTS, "csv", "FRAME_COUNTS_URI")],
+        [(CONCEPT_FRAME_MATCH, "csv", "concept_frame_match_uri"), (REPORT, "md", "comparison_report_uri")],
+        ("output_uri", "min_association")),
 }
 
 SOURCE = '''"""Semantic Sensemaking piece: __LABEL__.
@@ -374,10 +392,24 @@ def _must_find_use(slug: str) -> str:
     )
 
 
+def released(slug: str) -> bool:
+    """Whether the piece's code is in a commit it can be pinned to."""
+    return PINS.get(slug, (REF, ARCHIVE_SHA256)) is not None
+
+
+def pin(slug: str) -> tuple[str, str]:
+    """The commit a piece runs and the SHA-256 of that commit's archive."""
+    pinned = PINS.get(slug, (REF, ARCHIVE_SHA256))
+    if pinned is None:
+        raise LookupError(f"{slug}: its code is in no released commit yet; pin it in PINS first")
+    return pinned
+
+
 def source(slug: str) -> str:
     piece, label, _, inputs, outputs, _ = PIECES[slug]
-    return (SOURCE.replace("__LABEL__", label).replace("__PIECE__", piece).replace("__REF__", REF)
-            .replace("__ARCHIVE_SHA256__", ARCHIVE_SHA256)
+    ref, archive_sha256 = pin(slug)
+    return (SOURCE.replace("__LABEL__", label).replace("__PIECE__", piece).replace("__REF__", ref)
+            .replace("__ARCHIVE_SHA256__", archive_sha256)
             .replace("__INPUTS__", repr({str(i): name for i, (_, _, name) in enumerate(inputs)}))
             .replace("__OUTPUTS__", repr({str(i): key for i, (_, _, key) in enumerate(outputs)}))
             .replace("__FIXED_DEF__", _fixed_def(slug)).replace("__FIXED_USE__", _fixed_use(slug))
@@ -387,7 +419,8 @@ def source(slug: str) -> str:
 
 def piece_id(slug: str) -> str:
     revision = REVISION.get(slug)
-    return ID % slug + (f"-r{revision}" if revision else "")
+    short = pin(slug)[0][:7]
+    return V + f"etl/sensemaking-{slug}-{short}" + (f"-r{revision}" if revision else "")
 
 
 def registration(slug: str) -> dict:
@@ -398,7 +431,7 @@ def registration(slug: str) -> dict:
                  for position, (variable, fmt, _) in enumerate(items)]
     names = sorted(arguments)
     return {
-        "id": piece_id(slug), "label": label, "description": description, "version": SHORT,
+        "id": piece_id(slug), "label": label, "description": description, "version": pin(slug)[0][:7],
         "visibility": "public", "runtime_kind": "tapis_function",
         "runtime_json": {
             "language": "python", "entrypoint": "transform",
@@ -430,7 +463,7 @@ def write_sources() -> list[str]:
     file differs from ``source(slug)``, so rerun this after changing the template."""
     os.makedirs(SOURCES_DIR, exist_ok=True)
     written = []
-    for slug in PIECES:
+    for slug in filter(released, PIECES):
         with open(source_path(slug), "w", encoding="utf-8") as handle:
             handle.write(source(slug))
         written.append(source_path(slug))
@@ -444,7 +477,7 @@ if __name__ == "__main__":
         for path in write_sources():
             print("wrote", os.path.relpath(path))
         raise SystemExit(0)
-    for slug in PIECES:
+    for slug in filter(released, PIECES):
         row = registration(slug)
         compile(source(slug), slug, "exec")
         print(row["id"].rsplit("/", 1)[-1], "| source", len(source(slug)), "bytes | contracts",
