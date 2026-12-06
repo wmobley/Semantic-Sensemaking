@@ -169,6 +169,11 @@ is merged, set its pin to that commit and the SHA-256 of
 `https://github.com/helpfultangent/Semantic-Sensemaking/archive/<commit>.tar.gz`, then write
 the sources.
 
+To try a piece on DYNAMO before it is merged, pin it locally to a fork commit with a third
+item, `(commit, sha256, "owner/Semantic-Sensemaking")`, and register what `registration()`
+returns. Do not commit a fork pin; delete the fork-pinned piece once the upstream one is
+registered.
+
 The wrappers are committed in `flow_sources/`, one file per piece, so a piece can be
 registered from GitHub. On DYNAMO's **Register a piece from GitHub** page, give:
 

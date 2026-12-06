@@ -408,3 +408,17 @@ def test_compare_frames_maps_each_linked_input_to_the_librarys_name(monkeypatch)
     assert {k: seen["given"][k] for k in ("LEXICON_URI", "TERM_COUNTS_URI", "FRAMES_URI", "FRAME_COUNTS_URI")} == {
         "LEXICON_URI": "l.json", "TERM_COUNTS_URI": "t.csv", "FRAMES_URI": "f.csv", "FRAME_COUNTS_URI": "fc.csv"}
     assert result == {"svo_flow": {"outputs": {"0": "m.csv", "1": "r.md"}}}
+
+
+def test_a_piece_can_be_tried_from_a_fork_without_changing_the_others(monkeypatch):
+    ref, digest = "c" * 40, "d" * 64
+    monkeypatch.setitem(flow_catalog.PINS, "compare-frames", (ref, digest, "wmobley/Semantic-Sensemaking"))
+    source = flow_catalog.source("compare-frames")
+    assert '"https://github.com/wmobley/Semantic-Sensemaking/archive/"' in source
+    assert "helpfultangent" not in source.split('"""', 2)[2]
+    assert "github.com/helpfultangent/Semantic-Sensemaking/archive/" in flow_catalog.source("score-lexicon")
+    for bad in (("c" * 40, digest, "evil.example/x/y"), ("c" * 40, digest, "someone/Other"),
+                ("main", digest), ("c" * 40, "short")):
+        monkeypatch.setitem(flow_catalog.PINS, "compare-frames", bad)
+        with pytest.raises(ValueError):
+            flow_catalog.source("compare-frames")

@@ -227,8 +227,12 @@ REVISION = {
 }
 # A piece whose code is newer than REF: slug -> (commit, SHA-256 of its archive), or None
 # while that code is in no released commit. An unreleased piece has no source and cannot
-# be registered, so it is never registered against a commit that lacks it.
-PINS: dict[str, tuple[str, str] | None] = {"compare-frames": None}
+# be registered, so it is never registered against a commit that lacks it. A third item,
+# a GitHub owner/Semantic-Sensemaking, loads the library from a fork instead, to try a
+# piece on DYNAMO before it is merged; a fork pin is never committed.
+PINS: dict[str, tuple[str, str] | tuple[str, str, str] | None] = {"compare-frames": None}
+REPOSITORY = "helpfultangent/Semantic-Sensemaking"
+_HEX = set("0123456789abcdef")
 
 # slug: (library piece, label, description,
 #        inputs  [(standard variable, format, the library's input name)],
@@ -397,12 +401,28 @@ def released(slug: str) -> bool:
     return PINS.get(slug, (REF, ARCHIVE_SHA256)) is not None
 
 
-def pin(slug: str) -> tuple[str, str]:
-    """The commit a piece runs and the SHA-256 of that commit's archive."""
+def _pinned(slug: str) -> tuple[str, str, str]:
     pinned = PINS.get(slug, (REF, ARCHIVE_SHA256))
     if pinned is None:
         raise LookupError(f"{slug}: its code is in no released commit yet; pin it in PINS first")
-    return pinned
+    ref, digest, repository = (*pinned, REPOSITORY)[:3]
+    if len(ref) != 40 or not set(ref) <= _HEX or len(digest) != 64 or not set(digest) <= _HEX:
+        raise ValueError(f"{slug}: a pin is a full 40-character commit and a 64-character SHA-256")
+    owner, _, name = repository.partition("/")
+    # The archive unpacks to <name>-<commit>, which the source expects to be Semantic-Sensemaking.
+    if name != "Semantic-Sensemaking" or not owner or not all(c.isalnum() or c in "-_." for c in owner):
+        raise ValueError(f"{slug}: {repository!r} is not a GitHub owner/Semantic-Sensemaking")
+    return ref, digest, repository
+
+
+def pin(slug: str) -> tuple[str, str]:
+    """The commit a piece runs and the SHA-256 of that commit's archive."""
+    return _pinned(slug)[:2]
+
+
+def repository(slug: str) -> str:
+    """The GitHub owner/name the piece loads the library from."""
+    return _pinned(slug)[2]
 
 
 def source(slug: str) -> str:
@@ -414,7 +434,8 @@ def source(slug: str) -> str:
             .replace("__OUTPUTS__", repr({str(i): key for i, (_, _, key) in enumerate(outputs)}))
             .replace("__FIXED_DEF__", _fixed_def(slug)).replace("__FIXED_USE__", _fixed_use(slug))
             .replace("__MUST_FIND_USE__", _must_find_use(slug))
-            .replace("__LOCK__", LOCK))
+            .replace("__LOCK__", LOCK)
+            .replace(f"github.com/{REPOSITORY}/archive/", f"github.com/{repository(slug)}/archive/"))
 
 
 def piece_id(slug: str) -> str:
