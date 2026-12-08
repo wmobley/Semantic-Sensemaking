@@ -140,6 +140,10 @@ class FormulationConfig(_Section):
     grounding: Literal["keyword", "semantic", "none"] = "keyword"
     min_term_count: int = Field(1, ge=1)
     min_terms_per_group: int = Field(1, ge=1)
+    corpus_terms: int = Field(60, ge=0, le=200)
+    """Distinctive words and phrases of the seed corpus the chat model reads before drafting; 0 = none."""
+    corpus_excerpts: int = Field(6, ge=0, le=20)
+    """Short excerpts of the seed corpus, each from another document, the model reads; 0 = none."""
     propose_domains: bool = False
     lexicon_name: str = "formulated_lexicon"
 

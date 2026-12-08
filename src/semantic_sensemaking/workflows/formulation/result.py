@@ -8,6 +8,7 @@ import pandas as pd
 
 from semantic_sensemaking.core.types import Corpus, Lexicon, Taxonomy, TaxonomyNode
 from semantic_sensemaking.taxonomy.mapping import UNCATEGORIZED, TaxonomyMapping
+from semantic_sensemaking.workflows.formulation.corpus_context import CorpusContext
 from semantic_sensemaking.workflows.formulation.grounding import TermEvidence, evidence_frame
 
 
@@ -26,6 +27,8 @@ class FormulationResult:
     dropped_groups: tuple[str, ...]
     added_domains: tuple[TaxonomyNode, ...]
     corpus: Corpus | None
+    context: CorpusContext | None = None
+    """What the model read of the corpus before drafting; None when it read nothing."""
 
     def uncovered_groups(self) -> list[str]:
         return [g for g in self.mapping.labels() if self.mapping.primary_domain(g) == UNCATEGORIZED]
@@ -80,4 +83,8 @@ class FormulationResult:
         }
         if self.evidence:
             tables["term_grounding"] = evidence_frame(self.evidence)
+        if self.context is not None:
+            # Written even when empty, so a reviewer can see the model read nothing.
+            tables["corpus_terms"] = self.context.terms_table()
+            tables["corpus_excerpts"] = self.context.excerpts_table()
         return tables

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from semantic_sensemaking.backends.base import ChatBackend
 from semantic_sensemaking.core.types import Lexicon, LexiconEntry, Taxonomy, TaxonomyNode
 from semantic_sensemaking.errors import BackendError
+from semantic_sensemaking.workflows.formulation.corpus_context import CorpusContext, prompt_section
 
 SYSTEM_PROMPT = (
     "You are a research librarian helping an interdisciplinary team scope a problem. "
@@ -48,18 +49,26 @@ def propose_lexicon(
     max_groups: int,
     max_terms_per_group: int,
     name: str = "formulated_lexicon",
+    context: CorpusContext | None = None,
 ) -> Lexicon:
-    """Draft concept groups for ``problem_statement``, capped at the configured sizes."""
+    """Draft concept groups for ``problem_statement``, capped at the configured sizes.
+
+    With ``context``, the model also reads what the seed corpus talks about, so the draft
+    can follow the documents' own topics and wording.
+    """
+    corpus = prompt_section(context) if context is not None else ""
     prompt = (
         f"Problem statement:\n{problem_statement.strip()}\n\n"
         "The team will analyze documents (papers, transcripts, reports) about this problem "
         "and place what they find on a science backbone with these domains: "
         f"{', '.join(taxonomy.domains())}.\n\n"
-        f"Propose up to {max_groups} concept groups that together cover the problem: the "
+        + (f"{corpus}\n\n" if corpus else "")
+        + f"Propose up to {max_groups} concept groups that together cover the problem: the "
         "physical processes, data and methods, actors and institutions, and impacts involved. "
         f"Give each group up to {max_terms_per_group} terms as they would literally appear in "
-        "documents (include common abbreviations and plural or spelling variants). Groups must "
-        "not overlap."
+        "documents (include common abbreviations and plural or spelling variants"
+        + ("; prefer the documents' own wording where it fits" if corpus else "")
+        + "). Groups must not overlap."
     )
     proposal = chat.complete_json(prompt, schema=ProposedLexicon, system=SYSTEM_PROMPT, max_tokens=4096)
     entries: list[LexiconEntry] = []

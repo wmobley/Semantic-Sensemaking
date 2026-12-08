@@ -92,6 +92,11 @@ def cluster_keywords(
     return keywords
 
 
+def content_grams(text: str) -> list[str]:
+    """The unigrams and bigrams ``cluster_keywords`` scores, for one text."""
+    return _grams(_TOKEN.findall(text.lower()))
+
+
 def _grams(raw_tokens: list[str]) -> list[str]:
     """Content unigrams plus bigrams of *adjacent* content words (no bridging stopwords)."""
     keep = [t not in STOPWORDS for t in raw_tokens]

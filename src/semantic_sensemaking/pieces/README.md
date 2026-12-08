@@ -12,7 +12,7 @@ a piece is a function that takes a dict and returns a dict.
 | `score_lexicon` | corpus, lexicon | `term_counts.csv`, `group_totals.csv`, `lexicon.json` |
 | `map_and_project` | term counts, lexicon, backbone | `domain_assignment.csv`, `domain_weights.csv`, `subdiscipline_weights.csv`, `comparison_base_vs_overlay.csv`, `taxonomy.json` |
 | `discover_frames` | corpus | `frames.csv`, `passage_frames.csv`, `frames_lexicon.json`, `term_counts.csv` |
-| `draft_lexicon` | corpus, backbone, a problem statement | `lexicon_draft.json`, `taxonomy_draft.json`, coverage tables |
+| `draft_lexicon` | corpus, backbone, a problem statement | `lexicon_draft.json`, `taxonomy_draft.json`, coverage tables, `corpus_terms.csv` and `corpus_excerpts.csv` (what the model read) |
 | `render_report` | domain weights, assignment, term counts, frames | `summary.md` |
 | `compare_frames` | a lexicon and its term counts, frames and passages per frame | `concept_frame_match.csv`, `frames_comparison.md` |
 
@@ -62,7 +62,7 @@ Lexicon and backbone default to the built-in ones.
 Settings are inputs too: `MATCH_MODE`, `MAPPING_METHOD`, `UNMAPPED_GROUPS`,
 `SCORING_METHOD`; `EMBEDDING_KIND`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`;
 `CHAT_KIND`, `CHAT_BASE_URL`, `CHAT_MODEL`; `MAX_FRAMES`, `SEGMENT_WORDS`;
-`PROBLEM_STATEMENT`, `GROUNDING`; `MAX_FILES`, `MIN_CHARS`.
+`PROBLEM_STATEMENT`, `GROUNDING`, `CORPUS_TERMS`, `CORPUS_EXCERPTS`; `MAX_FILES`, `MIN_CHARS`.
 
 Locations are `tapis://<system>/<path>` (read and written through the Tapis
 Files API) or local paths. Term counts and passages-per-frame share one table
@@ -167,7 +167,9 @@ piece's source or id. While its code is in no merged commit its pin is `None`: i
 committed source, and `source()` and `registration()` refuse it. After the commit that adds it
 is merged, set its pin to that commit and the SHA-256 of
 `https://github.com/helpfultangent/Semantic-Sensemaking/archive/<commit>.tar.gz`, then write
-the sources.
+the sources. A changed piece goes the same way: `draft-lexicon` r5 (the model reads the corpus
+before drafting) is unreleased, so it has no committed source until its commit is merged, while
+r4 stays registered at `REF`.
 
 To try a piece on DYNAMO before it is merged, pin it locally to a fork commit with a third
 item, `(commit, sha256, "owner/Semantic-Sensemaking")`, and register what `registration()`

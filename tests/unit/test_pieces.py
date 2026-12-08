@@ -201,6 +201,34 @@ def test_draft_lexicon_without_a_lexicon_needs_a_chat_model(ingested):
         run("draft_lexicon", SOURCE_RESULT=json.dumps(ingested), PROBLEM_STATEMENT="x")
 
 
+def test_draft_lexicon_lets_the_model_read_the_corpus_as_the_settings_say(ingested, monkeypatch):
+    import semantic_sensemaking.pieces.entrypoints as entrypoints
+    from semantic_sensemaking.workflows.formulation.propose import ProposedGroup, ProposedLexicon
+
+    prompts: list[str] = []
+
+    class Chat:
+        def complete_json(self, prompt, *, schema, system=None, max_tokens=4096):
+            prompts.append(prompt)
+            return ProposedLexicon(groups=[ProposedGroup(name="Ground", description="d", terms=["subsidence"])])
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(entrypoints, "get_chat_backend", lambda config: Chat())
+    result = run("draft_lexicon", SOURCE_RESULT=json.dumps(ingested), PROBLEM_STATEMENT="x",
+                 CHAT_KIND="anthropic", CORPUS_TERMS="5", CORPUS_EXCERPTS="2")
+    terms = pd.read_csv(result["corpus_terms_uri"])
+    excerpts = pd.read_csv(result["corpus_excerpts_uri"])
+    assert len(terms) == 5 and len(excerpts) == 2
+    assert "Distinctive words" in prompts[0] and terms["term"][0] in prompts[0]
+    assert json.loads(Path(result["settings_draft_lexicon_uri"]).read_text())["settings"]["CORPUS_TERMS"] == "5"
+
+    run("draft_lexicon", SOURCE_RESULT=json.dumps(ingested), PROBLEM_STATEMENT="x",
+        CHAT_KIND="anthropic", CORPUS_TERMS="0", CORPUS_EXCERPTS="0")
+    assert "Distinctive words" not in prompts[1] and "Excerpts:" not in prompts[1]
+
+
 # ── inputs and chaining rules ───────────────────────────────────────────────
 
 

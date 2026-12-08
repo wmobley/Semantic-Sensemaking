@@ -158,6 +158,10 @@ SPECS: dict[str, PieceSpec] = {
                 "lexicon_uri": "An existing lexicon to check instead of drafting one.",
                 "taxonomy_uri": "Science backbone (JSON). Default: the built-in backbone.",
                 "grounding": "How terms are checked against the corpus: keyword, semantic or none.",
+                "corpus_terms": "Distinctive corpus words and phrases the chat model reads before "
+                "drafting (default 60, 0 = none).",
+                "corpus_excerpts": "Short corpus excerpts the chat model reads before drafting "
+                "(default 6, 0 = none).",
                 **_CHAT,
             },
         ),

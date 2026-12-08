@@ -197,6 +197,20 @@
           "title": "Min Terms Per Group",
           "type": "integer"
         },
+        "corpus_terms": {
+          "default": 60,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Corpus Terms",
+          "type": "integer"
+        },
+        "corpus_excerpts": {
+          "default": 6,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Corpus Excerpts",
+          "type": "integer"
+        },
         "propose_domains": {
           "default": false,
           "title": "Propose Domains",

@@ -61,6 +61,8 @@ def write_outputs(result: FormulationResult, ctx: RunContext, config: RunConfig)
             "terms_kept": sum(len(e.terms) for e in result.lexicon),
             "groups_uncovered": len(result.uncovered_groups()),
             "domains_added": len(result.added_domains),
+            "corpus_terms_shown": len(result.context.terms) if result.context else 0,
+            "corpus_excerpts_shown": len(result.context.excerpts) if result.context else 0,
         },
     )
 
@@ -81,6 +83,13 @@ def _summary(result: FormulationResult, ctx: RunContext, config: RunConfig) -> s
             ("Run", ctx.run_id),
             ("Problem statement", result.problem_statement or "_(checking an existing lexicon)_"),
             ("Seed corpus", f"{len(corpus)} document(s) from `{corpus.root}`" if corpus else "none"),
+            (
+                "Corpus read before drafting",
+                f"{len(result.context.terms)} term(s), {len(result.context.excerpts)} excerpt(s) "
+                "(`corpus_terms.csv`, `corpus_excerpts.csv`)"
+                if result.context
+                else "nothing",
+            ),
             ("Grounding", f"{f.grounding} (min_term_count={f.min_term_count})"),
             (
                 "Groups",

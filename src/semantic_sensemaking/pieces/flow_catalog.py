@@ -161,6 +161,17 @@ SETTINGS = {
         "number", default=0.3, minimum=0, maximum=1),
     "problem_statement": _setting(
         "Problem statement", "The problem the lexicon should cover. Required."),
+    "corpus_terms": _setting(
+        "Corpus words the model reads",
+        "How many of the documents' most distinctive words and phrases the chat model reads before "
+        "it drafts, so the lexicon follows what the documents talk about and how they word it. Words "
+        "every document uses are left out. 0 shows none.",
+        "integer", default=60, minimum=0, maximum=200, advanced=True),
+    "corpus_excerpts": _setting(
+        "Corpus excerpts the model reads",
+        "How many short passages of the documents (about 120 words each, each from a different "
+        "document, chosen to show those words) the chat model reads before it drafts. 0 shows none.",
+        "integer", default=6, minimum=0, maximum=20, advanced=True),
     "grounding": _setting(
         "How terms are checked against the corpus",
         "Whether the drafted terms must be supported by the seed corpus. Groups left with no "
@@ -199,9 +210,9 @@ SENDS_DATA_TO = {
     "discover-frames": [{"service": "The model server in your 'model_server' credential",
                          "what": "Passages of your documents, to embed them and to name the frames found"}],
     "draft-lexicon": [{"service": "The model server in your 'model_server' credential",
-                       "what": "Your problem statement and passages of your documents, to draft a lexicon; "
-                                "with semantic grounding, also the drafted terms and passages of your documents, "
-                                "to embed them"}],
+                       "what": "Your problem statement, your documents' most distinctive words and phrases "
+                                "and a few short passages of your documents, to draft a lexicon; with semantic "
+                                "grounding, also the drafted terms and passages of your documents, to embed them"}],
     "map-and-project-embedding": [{"service": "The model server in your 'model_server' credential",
                                    "what": "The lexicon's group names and terms, and the science backbone's "
                                            "domain and subdiscipline names with each domain's indicator terms, "
@@ -222,7 +233,7 @@ REQUIRED = {"draft-lexicon": ("problem_statement", "chat_kind")}
 # under a new id.
 REVISION = {
     "ingest-corpus": 3, "score-lexicon": 2, "discover-frames": 3, "map-and-project": 2,
-    "draft-lexicon": 4, "render-report": 2, "render-frames-report": 2,
+    "draft-lexicon": 5, "render-report": 2, "render-frames-report": 2,
     "map-and-project-embedding": 1, "compare-frames": 1,
 }
 # A piece whose code is newer than REF: slug -> (commit, SHA-256 of its archive), or None
@@ -230,7 +241,11 @@ REVISION = {
 # be registered, so it is never registered against a commit that lacks it. A third item,
 # a GitHub owner/Semantic-Sensemaking, loads the library from a fork instead, to try a
 # piece on DYNAMO before it is merged; a fork pin is never committed.
-PINS: dict[str, tuple[str, str] | tuple[str, str, str] | None] = {"compare-frames": None}
+PINS: dict[str, tuple[str, str] | tuple[str, str, str] | None] = {
+    "compare-frames": None,
+    # r5 reads the corpus before drafting; r4 (at REF) stays registered until this is released.
+    "draft-lexicon": None,
+}
 REPOSITORY = "helpfultangent/Semantic-Sensemaking"
 _HEX = set("0123456789abcdef")
 
@@ -270,12 +285,12 @@ PIECES = {
          (BACKBONE, "json", "taxonomy_uri")],
         ("output_uri", "taxonomy_uri", "unmapped_groups", "embedding_kind", "embedding_model")),
     "draft-lexicon": ("draft_lexicon", "Sensemaking: draft lexicon",
-        "Draft a lexicon for a problem statement and keep the terms a seed corpus supports. "
-        "The result is a draft for a person to review.",
+        "Draft a lexicon for a problem statement from what the documents talk about, and keep the "
+        "terms they support. The result is a draft for a person to review.",
         [(CORPUS, "json", "CORPUS_URI")],
         [(LEXICON, "json", "lexicon_uri"), (BACKBONE, "json", "taxonomy_uri")],
-        ("output_uri", "problem_statement", "grounding", "embedding_kind", "embedding_model",
-         "chat_kind", "chat_model")),
+        ("output_uri", "problem_statement", "grounding", "corpus_terms", "corpus_excerpts",
+         "embedding_kind", "embedding_model", "chat_kind", "chat_model")),
     "render-report": ("render_report", "Sensemaking: render report",
         "Write a Markdown summary of the backbone projection and group counts.",
         [(WEIGHTS, "csv", "DOMAIN_WEIGHTS_URI"), (ASSIGNMENT, "csv", "DOMAIN_ASSIGNMENT_URI"),
@@ -444,6 +459,16 @@ def piece_id(slug: str) -> str:
     return V + f"etl/sensemaking-{slug}-{short}" + (f"-r{revision}" if revision else "")
 
 
+def parameters_schema(slug: str) -> dict:
+    """The settings a piece takes, as JSON Schema. It needs no pin, so an unreleased piece has one."""
+    names = sorted(PIECES[slug][5])
+    return {
+        "type": "object",
+        "properties": {name: copy.deepcopy(SETTINGS[name]) for name in names},
+        "required": ["output_uri", *REQUIRED.get(slug, ())],
+    }
+
+
 def registration(slug: str) -> dict:
     """The catalog row for one piece: insert_modelcatalog_etl_process_one's object."""
     _, label, description, inputs, outputs, arguments = PIECES[slug]
@@ -458,11 +483,7 @@ def registration(slug: str) -> dict:
             "language": "python", "entrypoint": "transform",
             "source": {"language": "python", "code": source(slug)},
             "env_from_args": {"TAPIS_TOKEN": "tapis_token", **{name.upper(): name for name in names}},
-            "parameters_schema_json": {
-                "type": "object",
-                "properties": {name: copy.deepcopy(SETTINGS[name]) for name in names},
-                "required": ["output_uri", *REQUIRED.get(slug, ())],
-            },
+            "parameters_schema_json": parameters_schema(slug),
             **({"secrets": SECRETS[slug]} if slug in SECRETS else {}),
             **({"sends_data_to": SENDS_DATA_TO[slug]} if slug in SENDS_DATA_TO else {}),
         },

@@ -320,6 +320,8 @@ def discover_frames(inputs: Mapping[str, Any], *, storage: Storage | None = None
 def draft_lexicon(inputs: Mapping[str, Any], *, storage: Storage | None = None) -> dict[str, Any]:
     """Draft a lexicon for a problem statement and keep the terms a seed corpus supports.
 
+    The chat model reads the corpus's distinctive terms and a few excerpts before it
+    drafts (``CORPUS_TERMS``, ``CORPUS_EXCERPTS``; 0 shows none).
     With ``LEXICON_URI`` set, that lexicon is checked against the corpus instead
     and no chat model is called. The result is a draft for a person to review.
     """
@@ -334,6 +336,8 @@ def draft_lexicon(inputs: Mapping[str, Any], *, storage: Storage | None = None) 
             ("problem_statement", run.setting("PROBLEM_STATEMENT")),
             ("grounding", run.setting("GROUNDING")),
             ("propose_domains", (run.setting("PROPOSE_DOMAINS") or "").lower() in {"1", "true", "yes"}),
+            ("corpus_terms", run.setting("CORPUS_TERMS")),
+            ("corpus_excerpts", run.setting("CORPUS_EXCERPTS")),
         ) if value not in (None, "")
     })
     chat = get_chat_backend(_backend(run, "CHAT"))

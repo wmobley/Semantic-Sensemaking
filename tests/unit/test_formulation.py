@@ -116,7 +116,9 @@ def test_formulate_end_to_end_with_domain_proposal(subside_taxonomy):
     coverage = result.coverage_table().set_index("group")
     assert not coverage.at["Folklore", "kept"] and coverage.at["Folklore", "needs_review"]
     assert coverage.at["Groundwater", "primary_domain"] == "Earth Sciences"
-    assert set(result.tables()) == {"proposed_groups", "group_coverage", "term_grounding"}
+    assert set(result.tables()) == {
+        "proposed_groups", "group_coverage", "term_grounding", "corpus_terms", "corpus_excerpts",
+    }
 
 
 def test_formulate_without_grounding_and_from_existing_lexicon(subside_taxonomy, subside_lexicon):

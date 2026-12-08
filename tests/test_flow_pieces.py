@@ -19,6 +19,14 @@ from semantic_sensemaking.pieces.entrypoints import PIECES
 
 # Pieces whose code is in a commit they can be pinned to; only these have a source.
 RELEASED = sorted(filter(flow_catalog.released, flow_catalog.PIECES))
+UNRELEASED = sorted(set(flow_catalog.PIECES) - set(RELEASED))
+
+
+@pytest.fixture
+def pin_unreleased(monkeypatch):
+    """Give every unreleased piece a stand-in pin, for tests of its registration row."""
+    for slug in UNRELEASED:
+        monkeypatch.setitem(flow_catalog.PINS, slug, ("e" * 40, "f" * 64))
 
 
 @pytest.mark.parametrize("slug", RELEASED)
@@ -57,7 +65,7 @@ def test_a_piece_refuses_to_run_with_an_input_left_unlinked():
 
 
 @pytest.mark.parametrize("slug", sorted(flow_catalog.SECRETS))
-def test_a_piece_that_calls_a_model_server_declares_the_credential_not_settings(slug):
+def test_a_piece_that_calls_a_model_server_declares_the_credential_not_settings(slug, pin_unreleased):
     runtime = flow_catalog.registration(slug)["runtime_json"]
     settings = set(runtime["parameters_schema_json"]["properties"])
     filled = set(runtime["secrets"][0]["env"])
@@ -88,11 +96,12 @@ def test_each_committed_source_file_matches_the_template(slug):
 
 # ── settings: titles, types, choices, defaults and bounds ───────────────────
 
-SLUGS = RELEASED
+# Settings need no pin, so they are checked for every piece, released or not.
+SLUGS = sorted(flow_catalog.PIECES)
 
 
 def _properties(slug):
-    return flow_catalog.registration(slug)["runtime_json"]["parameters_schema_json"]["properties"]
+    return flow_catalog.parameters_schema(slug)["properties"]
 
 
 def _all_settings():
@@ -126,6 +135,7 @@ CHOICES = {
 INTEGERS = {
     "max_files": (CorpusConfig, "max_files"), "min_chars": (CorpusConfig, "min_chars"),
     "max_frames": (NarrativeConfig, "max_frames"), "segment_words": (NarrativeConfig, "segment_words"),
+    "corpus_terms": (FormulationConfig, "corpus_terms"), "corpus_excerpts": (FormulationConfig, "corpus_excerpts"),
 }
 # Backend kinds a piece can use: the library's kinds that give embeddings or chat, none being "not set".
 EMBEDDING_KINDS = {"openai_compatible", "huggingface_local", "hashing"}
@@ -164,7 +174,7 @@ def test_counts_are_integers_with_the_librarys_default_and_bounds(name):
     assert spec["type"] == "integer" and isinstance(spec["default"], int)
     assert spec["default"] == _field(model, field).default
     assert spec.get("minimum") == _bound(model, field, "ge")
-    assert "maximum" not in spec
+    assert spec.get("maximum") == _bound(model, field, "le")
 
 
 def test_backend_kinds_are_kinds_the_library_has_and_the_factory_accepts():
@@ -187,7 +197,7 @@ def test_advanced_settings_are_the_rarely_changed_ones():
     advanced = {n for n, spec in flow_catalog.SETTINGS.items() if spec.get("x-advanced")}
     assert advanced == {
         "output_uri", "unmapped_groups", "max_files", "min_chars", "segment_words",
-        "embedding_kind", "embedding_model", "chat_kind", "chat_model",
+        "embedding_kind", "embedding_model", "chat_kind", "chat_model", "corpus_terms", "corpus_excerpts",
     }
 
 
@@ -203,7 +213,12 @@ def test_a_setting_two_pieces_share_is_identical_in_both():
 def test_each_piece_takes_only_settings_that_are_defined(slug):
     assert set(flow_catalog.PIECES[slug][5]) <= set(flow_catalog.SETTINGS)
     assert set(_properties(slug)) == set(flow_catalog.PIECES[slug][5])
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_each_setting_reaches_the_piece_as_its_upper_case_name(slug, pin_unreleased):
     runtime = flow_catalog.registration(slug)["runtime_json"]
+    assert runtime["parameters_schema_json"] == flow_catalog.parameters_schema(slug)
     assert {n for n in runtime["env_from_args"] if n != "TAPIS_TOKEN"} == {n.upper() for n in _properties(slug)}
 
 
@@ -277,7 +292,7 @@ def test_the_fixed_method_reaches_the_library_function(monkeypatch):
     assert seen["piece"] == "map_and_project" and seen["given"]["MAPPING_METHOD"] == "embedding"
 
 
-def test_draft_lexicon_can_build_an_embedding_backend_for_semantic_grounding():
+def test_draft_lexicon_can_build_an_embedding_backend_for_semantic_grounding(pin_unreleased):
     props = _properties("draft-lexicon")
     assert {"embedding_kind", "embedding_model"} <= set(props)
     assert _secret_env("draft-lexicon")["EMBEDDING_BASE_URL"] == "embedding_base_url"
@@ -290,15 +305,27 @@ def test_draft_lexicon_can_build_an_embedding_backend_for_semantic_grounding():
     assert flow_catalog.SECRETS["draft-lexicon"][0]["optional"] == ["embedding_base_url"]
     assert "optional" not in flow_catalog.SECRETS["discover-frames"][0]
     assert "optional" not in flow_catalog.SECRETS["map-and-project-embedding"][0]
-    assert flow_catalog.REVISION["draft-lexicon"] == 4
-    assert flow_catalog.registration("draft-lexicon")["id"].endswith("-r4")
+    assert flow_catalog.REVISION["draft-lexicon"] == 5
+    assert flow_catalog.registration("draft-lexicon")["id"].endswith("-r5")
     sent = flow_catalog.registration("draft-lexicon")["runtime_json"]["sends_data_to"][0]["what"]
     assert "semantic grounding" in sent and "passages" in sent
 
 
+def test_draft_lexicon_says_the_model_reads_the_documents_and_how_much():
+    props = _properties("draft-lexicon")
+    assert {"corpus_terms", "corpus_excerpts"} <= set(props)
+    assert props["corpus_terms"]["default"] == FormulationConfig().corpus_terms
+    assert props["corpus_excerpts"]["default"] == FormulationConfig().corpus_excerpts
+    assert all("0 shows none" in props[n]["description"] for n in ("corpus_terms", "corpus_excerpts"))
+    sent = flow_catalog.SENDS_DATA_TO["draft-lexicon"][0]["what"]
+    assert "distinctive words and phrases" in sent and "short passages" in sent
+    # Only drafting reads the corpus this way.
+    assert [s for s in SLUGS if "corpus_terms" in _properties(s)] == ["draft-lexicon"]
+
+
 def test_draft_lexicon_requires_its_question_and_a_chat_model():
     # Without them formulate() refuses mid-run; declared, the run is refused before it starts.
-    schema = flow_catalog.registration("draft-lexicon")["runtime_json"]["parameters_schema_json"]
+    schema = flow_catalog.parameters_schema("draft-lexicon")
     assert schema["required"] == ["output_uri", "problem_statement", "chat_kind"]
     assert set(schema["required"]) <= set(schema["properties"])
     for slug in RELEASED:
@@ -341,12 +368,13 @@ def test_only_ingest_carries_the_found_nothing_check():
 # ── compare lexicon with frames ─────────────────────────────────────────────
 
 
-def test_an_unreleased_piece_has_no_source_and_cannot_be_registered():
-    assert flow_catalog.PINS["compare-frames"] is None and not flow_catalog.released("compare-frames")
+@pytest.mark.parametrize("slug", ["compare-frames", "draft-lexicon"])
+def test_an_unreleased_piece_has_no_source_and_cannot_be_registered(slug):
+    assert slug in UNRELEASED and flow_catalog.PINS[slug] is None
     for build in (flow_catalog.source, flow_catalog.registration, flow_catalog.piece_id):
         with pytest.raises(LookupError, match="no released commit"):
-            build("compare-frames")
-    assert not os.path.exists(flow_catalog.source_path("compare-frames"))
+            build(slug)
+    assert not os.path.exists(flow_catalog.source_path(slug))
 
 
 def test_a_pinned_piece_runs_its_own_commit_and_leaves_the_others_alone(monkeypatch):

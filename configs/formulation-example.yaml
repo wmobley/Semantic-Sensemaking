@@ -1,6 +1,7 @@
 # Formulation workflow: draft a lexicon and taxonomy for a problem statement.
 #
-# A chat model proposes concept groups; terms that never occur in the seed corpus
+# A chat model reads the seed corpus's distinctive terms and a few excerpts, then
+# proposes concept groups; terms that never occur in the seed corpus
 # are dropped; the rest are mapped onto the backbone so gaps are flagged. Edit the
 # drafts it writes (lexicon_draft.json, taxonomy_draft.json), then run the
 # dictionary workflow with them.
@@ -20,6 +21,8 @@ formulation:
   grounding: keyword          # keyword | semantic | none
   min_term_count: 1
   min_terms_per_group: 1
+  corpus_terms: 60            # distinctive corpus words the model reads first; 0 = none
+  corpus_excerpts: 6          # short corpus excerpts it reads; 0 = none
   propose_domains: true       # ask the model for domains covering uncategorized groups
   lexicon_name: groundwater_policy_v1
 
